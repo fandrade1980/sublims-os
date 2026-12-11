@@ -265,7 +265,7 @@ const wanted = {
       ]
     },
     review: {
-      name: "prepare-claude-review", needs: "gates",
+      name: "prepare-claude-review", environment: "trusted-review", needs: "gates",
       if: "needs.gates.result == 'success' && github.event.pull_request.base.ref == 'main'",
       "runs-on": "ubuntu-latest", "timeout-minutes": "30",
       permissions: { contents: "read", "pull-requests": "read" },
@@ -339,9 +339,18 @@ export function lintWorkflow(source, filename = "pr-review.yml") {
 export function lintGatesWorkflow(source, filename = "pr-gates.yml") {
   try {
     const actual = value(parse(source));
+    // Na execução de CI, este módulo vem do checkout da base protegida. A cópia
+    // do workflow ao lado dele fixa todos os steps e sua ordem; encontrar apenas
+    // o step de lint por nome não impede um step adicional antes de executá-lo.
+    const trusted = value(parse(readFileSync(new URL("../../.github/workflows/pr-gates.yml", import.meta.url), "utf8")));
     const jobs = actual?.jobs;
     const deterministic = [jobs?.governance, jobs?.quality];
     const legacy = jobs?.["claude-review"];
+    const onlyKeys = (object, keys) => object && equal(Object.keys(object).sort(), [...keys].sort());
+    // A referência ao contexto pode usar ponto ou índice, e `env` global também
+    // alcança jobs que executam o candidato. Uma busca apenas por `secrets.`
+    // deixaria passar ambos os casos.
+    const noSecretContext = !/\bsecrets\b/i.test(JSON.stringify(actual));
     const lintStep = jobs?.governance?.steps?.find((step) => step.name === "Lint candidate workflows with protected-base rules");
     const lintCommand = [
       "if [ -f trusted/tooling/quality/lint-workflows.mjs ]; then",
@@ -351,13 +360,18 @@ export function lintGatesWorkflow(source, filename = "pr-gates.yml") {
       '  echo "Trusted workflow lint unavailable on base; bootstrap requires human review."',
       "fi"
     ].join("\n");
-    const safe = equal(actual?.permissions, {}) && equal(Object.keys(jobs ?? {}).sort(), ["claude-review", "governance", "quality"]) &&
-      legacy?.if === "false" && legacy.name === "legacy-claude-review-disabled" &&
-      !JSON.stringify(legacy).includes("secrets.") &&
+    const safe = equal(actual, trusted) &&
+      onlyKeys(actual, ["name", "on", "permissions", "concurrency", "jobs"]) &&
+      equal(actual.on, { pull_request: { types: ["opened", "synchronize", "reopened", "edited", "ready_for_review"] } }) &&
+      equal(actual.permissions, {}) && noSecretContext &&
+      equal(Object.keys(jobs ?? {}).sort(), ["claude-review", "governance", "quality"]) &&
+      onlyKeys(jobs.governance, ["name", "runs-on", "timeout-minutes", "permissions", "steps"]) &&
+      onlyKeys(jobs.quality, ["name", "needs", "runs-on", "timeout-minutes", "permissions", "steps"]) &&
+      onlyKeys(legacy, ["name", "if", "needs", "runs-on", "timeout-minutes", "permissions", "steps"]) &&
+      legacy.if === "false" && legacy.name === "legacy-claude-review-disabled" &&
       legacy.steps?.filter((step) => step.uses === CHECKOUT).every((step) => equal(step.with?.ref, expression("github.event.pull_request.base.sha"))) &&
       deterministic.every((job) =>
       job && equal(job.permissions, { contents: "read" }) &&
-      !JSON.stringify(job).includes("secrets.") &&
       !JSON.stringify(job).includes("cache-dependency-path") &&
       !JSON.stringify(job).includes('"cache":"npm"')) &&
       lintStep?.run === lintCommand;

@@ -47,6 +47,7 @@ jobs:
 
   review:
     name: prepare-claude-review
+    environment: trusted-review
     needs: gates
     if: needs.gates.result == 'success' && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
