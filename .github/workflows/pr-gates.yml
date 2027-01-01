@@ -128,7 +128,7 @@ jobs:
           git -C pr-head diff --no-ext-diff --unified=80 "$BASE_SHA" "$HEAD_SHA" -- . > .review-input/pr.diff
       - name: Claude read-only critical review
         id: claude
-        uses: anthropics/claude-code-action@b7912aeeb535234e3e9385ff49e8237f689b5f14 # v1 verified 2026-09-08
+        uses: anthropics/claude-code-action@b4703608000d30d6a111cd21abd87d051ab75da9 # v1 verified 2026-09-08
         with:
           github_token: ${{ github.token }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
